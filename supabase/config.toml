@@ -1,0 +1,25 @@
+# Supabase project config.
+#
+# The functions below are called by EXTERNAL callers that cannot present a
+# Supabase user JWT, so Supabase's gateway must NOT require one — each function
+# does its own auth instead (Stripe signature / shared-secret header). Pinning
+# verify_jwt = false here means a plain `supabase functions deploy <name>`
+# preserves it, so a redeploy can't silently re-enable the JWT gate and 401 the
+# caller (which is exactly what broke the Stripe webhook on 2026-11-17).
+#
+# Functions NOT listed here keep the CLI default (verify_jwt = true), which is
+# correct for the in-app functions called with the user's login.
+project_id = "vffdlrtqavrviyiamfun"
+
+# Stripe posts signed events here; verified against the per-account webhook
+# signing secrets inside the function.
+[functions.stripeWebhook]
+verify_jwt = false
+
+# Branded member-activation mailer; auth via x-invite-secret header OR admin JWT.
+[functions.inviteMembers]
+verify_jwt = false
+
+# Banked-hours notification mailer; auth via shared-secret header OR admin JWT.
+[functions.notifyBankedHours]
+verify_jwt = false
