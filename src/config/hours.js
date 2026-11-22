@@ -54,11 +54,27 @@ export const normalizeHours = (row) => {
   };
 };
 
+// Day of week (0=Sun … 6=Sat) for a date, parsing a plain "YYYY-MM-DD" string
+// in LOCAL time. `new Date("2026-11-23")` parses as UTC midnight, which in a
+// negative-offset timezone (e.g. US Central) lands on the previous evening and
+// returns the WRONG weekday — shifting the Sunday close onto Monday and
+// blocking 11 PM bookings on Mondays. A Date (or other value) passes through to
+// the Date constructor, interpreted in local time as before.
+export const localDayOfWeek = (date) => {
+  if (date == null) return -1;
+  if (typeof date === 'string') {
+    const m = date.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
+  }
+  const d = new Date(date);
+  return Number.isNaN(d.getTime()) ? -1 : d.getDay();
+};
+
 // The close time that applies to a specific calendar date (Sundays can close
-// earlier). `date` may be a Date or anything the Date constructor accepts.
+// earlier). `date` may be a Date or a "YYYY-MM-DD" string.
 export const closeTimeForDate = (date, hours) => {
   const h = hours || DEFAULT_HOURS;
-  const isSunday = date != null && new Date(date).getDay() === 0;
+  const isSunday = localDayOfWeek(date) === 0;
   return isSunday && h.sunday_close ? h.sunday_close : h.close;
 };
 
