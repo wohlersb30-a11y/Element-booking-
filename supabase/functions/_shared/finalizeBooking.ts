@@ -103,11 +103,18 @@ export async function finalizeBookingFromSession(
   } catch (readErr) {
     console.error('readBookingData failed after auth; releasing hold:', (readErr as any)?.message);
     await releaseHold(stripe, paymentIntentId);
-    return {
-      success: false,
-      error:
-        "We couldn't retrieve your booking details, so your card hold has been released (no charge). Please try booking again."
-    };
+    const customerMessage =
+      "We couldn't retrieve your booking details, so your card hold has been released (no charge). Please try booking again.";
+    await notifyOwnerBookingFailure({
+      severity: 'error',
+      stage: 'Could not retrieve the staged booking details after payment was authorized',
+      customerMessage,
+      internal: (readErr as any)?.message || String(readErr),
+      customerName: session.customer_details?.name,
+      customerEmail: session.customer_details?.email,
+      paymentMethod: 'Credit card'
+    });
+    return { success: false, error: customerMessage };
   }
   const customerId = (session.metadata?.customerId as string) || opts.fallbackUserId || null;
 
@@ -174,11 +181,27 @@ export async function finalizeBookingFromSession(
   if (conflicts.length > 0 || blocked.length > 0) {
     await releaseHold(stripe, paymentIntentId);
     const names = [...conflicts, ...blocked].join(', ');
-    return {
-      success: false,
-      conflict: true,
-      error: `Sorry, ${names} is no longer available for that time. Your card hold has been released — please choose another time.`
-    };
+    const customerMessage = `Sorry, ${names} is no longer available for that time. Your card hold has been released — please choose another time.`;
+    await notifyOwnerBookingFailure({
+      severity: 'boot',
+      stage:
+        conflicts.length > 0 && blocked.length > 0
+          ? 'Bay(s) were already booked / blocked when payment completed'
+          : conflicts.length > 0
+            ? 'Bay(s) were already booked by someone else when payment completed'
+            : 'Bay(s) were covered by an admin schedule block when payment completed',
+      customerMessage,
+      customerName: bookingData.customerName,
+      customerEmail: bookingData.customerEmail,
+      customerPhone: bookingData.customerPhone,
+      location: bookingData.location,
+      date: bookingData.date,
+      startTime: bookingData.time,
+      endTime: bookingData.endTime,
+      bays: [...conflicts, ...blocked],
+      paymentMethod: 'Credit card'
+    });
+    return { success: false, conflict: true, error: customerMessage };
   }
 
   const rows = bookingData.selectedBays.map((bayInfo: any) => ({
@@ -227,11 +250,23 @@ export async function finalizeBookingFromSession(
         return { success: true, bookings: now, alreadyProcessed: true };
       }
       await releaseHold(stripe, paymentIntentId);
-      return {
-        success: false,
-        conflict: true,
-        error: 'Sorry, that bay and time was just booked by someone else. Your card hold has been released — please choose another time.'
-      };
+      const customerMessage =
+        'Sorry, that bay and time was just booked by someone else. Your card hold has been released — please choose another time.';
+      await notifyOwnerBookingFailure({
+        severity: 'boot',
+        stage: 'Database rejected a simultaneous double-booking (race with another customer)',
+        customerMessage,
+        customerName: bookingData.customerName,
+        customerEmail: bookingData.customerEmail,
+        customerPhone: bookingData.customerPhone,
+        location: bookingData.location,
+        date: bookingData.date,
+        startTime: bookingData.time,
+        endTime: bookingData.endTime,
+        bays: (bookingData.selectedBays || []).map((b: any) => b.bayName),
+        paymentMethod: 'Credit card'
+      });
+      return { success: false, conflict: true, error: customerMessage };
     }
     // Any OTHER insert failure (e.g. a NOT NULL / foreign-key / check violation)
     // is NOT a double-booking but still leaves the card hold authorized with no
@@ -246,11 +281,24 @@ export async function finalizeBookingFromSession(
       (error as any)?.message || error
     );
     await releaseHold(stripe, paymentIntentId);
-    return {
-      success: false,
-      error:
-        "Something went wrong creating your reservation, so your card hold has been released (no charge). Please try again, or contact us if it keeps happening."
-    };
+    const customerMessage =
+      "Something went wrong creating your reservation, so your card hold has been released (no charge). Please try again, or contact us if it keeps happening.";
+    await notifyOwnerBookingFailure({
+      severity: 'error',
+      stage: 'The reservation could not be saved to the database (non-overlap error)',
+      customerMessage,
+      internal: `${(error as any)?.code || ''} ${(error as any)?.message || ''}`.trim(),
+      customerName: bookingData.customerName,
+      customerEmail: bookingData.customerEmail,
+      customerPhone: bookingData.customerPhone,
+      location: bookingData.location,
+      date: bookingData.date,
+      startTime: bookingData.time,
+      endTime: bookingData.endTime,
+      bays: (bookingData.selectedBays || []).map((b: any) => b.bayName),
+      paymentMethod: 'Credit card'
+    });
+    return { success: false, error: customerMessage };
   }
 
   await notifyOwnerNewBooking({
@@ -309,11 +357,22 @@ async function finalizeMemberBooking(
   );
   if (clash) {
     await releaseHold(stripe, paymentIntentId);
-    return {
-      success: false,
-      conflict: true,
-      error: 'Sorry, that bay was just booked by someone else. Your card hold has been released — please choose another time.'
-    };
+    const customerMessage =
+      'Sorry, that bay was just booked by someone else. Your card hold has been released — please choose another time.';
+    await notifyOwnerBookingFailure({
+      severity: 'boot',
+      stage: 'Bay was already booked/blocked when this member prime booking completed',
+      customerMessage,
+      customerName: d.memberName,
+      customerEmail: d.memberEmail,
+      location: d.location,
+      date: d.date,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      bays: d.simulatorName ? [d.simulatorName] : [],
+      paymentMethod: 'Member (prime)'
+    });
+    return { success: false, conflict: true, error: customerMessage };
   }
 
   const { data: created, error } = await db
@@ -350,6 +409,20 @@ async function finalizeMemberBooking(
     if (now && now.length > 0) {
       return { success: true, bookings: now, alreadyProcessed: true, kind: 'member' };
     }
+    await notifyOwnerBookingFailure({
+      severity: 'error',
+      stage: 'A member prime booking could not be saved to the database',
+      customerMessage: 'Member prime booking failed to save.',
+      internal: `${(error as any)?.code || ''} ${(error as any)?.message || ''}`.trim(),
+      customerName: d.memberName,
+      customerEmail: d.memberEmail,
+      location: d.location,
+      date: d.date,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      bays: d.simulatorName ? [d.simulatorName] : [],
+      paymentMethod: 'Member (prime)'
+    });
     throw error;
   }
 
@@ -607,6 +680,14 @@ async function finalizeBankedBooking(
   try {
     d = JSON.parse(m.banked || '{}');
   } catch {
+    await notifyOwnerBookingFailure({
+      severity: 'error',
+      stage: 'VIP banked-hours booking data was malformed and could not be read',
+      customerMessage: 'Malformed banked booking data.',
+      customerEmail: session.customer_details?.email,
+      customerName: session.customer_details?.name,
+      paymentMethod: 'Banked hours (VIP surcharge)'
+    });
     return { success: false, error: 'Malformed banked booking data.' };
   }
 
@@ -636,11 +717,23 @@ async function finalizeBankedBooking(
   );
   if (clash) {
     await releaseHold(stripe, paymentIntentId);
-    return {
-      success: false,
-      conflict: true,
-      error: 'Sorry, that bay was just booked by someone else. Your card hold has been released — please choose another time.'
-    };
+    const customerMessage =
+      'Sorry, that bay was just booked by someone else. Your card hold has been released — please choose another time.';
+    await notifyOwnerBookingFailure({
+      severity: 'boot',
+      stage: 'Bay was already booked/blocked when this VIP banked-hours booking completed',
+      customerMessage,
+      customerName: d.customerName,
+      customerEmail: d.customerEmail,
+      customerPhone: d.customerPhone,
+      location: d.location,
+      date: d.bookingDate,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      bays: d.simulatorName ? [d.simulatorName] : [],
+      paymentMethod: 'Banked hours (VIP surcharge)'
+    });
+    return { success: false, conflict: true, error: customerMessage };
   }
 
   const { data: created, error } = await db
@@ -671,6 +764,21 @@ async function finalizeBankedBooking(
   if (error) {
     const { data: now } = await db.from('bookings').select('*').eq('stripe_payment_id', paymentIntentId);
     if (now && now.length > 0) return { success: true, bookings: now, alreadyProcessed: true };
+    await notifyOwnerBookingFailure({
+      severity: 'error',
+      stage: 'A VIP banked-hours booking could not be saved to the database',
+      customerMessage: 'VIP banked-hours booking failed to save.',
+      internal: `${(error as any)?.code || ''} ${(error as any)?.message || ''}`.trim(),
+      customerName: d.customerName,
+      customerEmail: d.customerEmail,
+      customerPhone: d.customerPhone,
+      location: d.location,
+      date: d.bookingDate,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      bays: d.simulatorName ? [d.simulatorName] : [],
+      paymentMethod: 'Banked hours (VIP surcharge)'
+    });
     throw error;
   }
 
@@ -753,6 +861,12 @@ async function notifyOwnerNewBooking(summary: {
   notes?: string | null;
 }): Promise<void> {
   try {
+    // Per-booking SUCCESS alerts are OFF for now — the owner asked to be emailed
+    // only when a booking FAILS or a customer is booted (see
+    // notifyOwnerBookingFailure). Flip these back on later with no redeploy by
+    // setting the OWNER_NOTIFY_ON_SUCCESS secret to any value.
+    if (!Deno.env.get('OWNER_NOTIFY_ON_SUCCESS')) return;
+
     const to = Deno.env.get('OWNER_NOTIFY_EMAIL') ?? 'bradley@elementindoorgolf.com';
     // Lesson bookings also notify Brandon's lessons inbox.
     const lessonTo = Deno.env.get('LESSON_NOTIFY_EMAIL') ?? 'lessons@sigettegolf.com';
@@ -809,5 +923,79 @@ async function notifyOwnerNewBooking(summary: {
     }
   } catch (err) {
     console.error('Owner booking alert threw:', (err as any).message);
+  }
+}
+
+// Failure/boot alert: email the owner whenever an online booking is turned away
+// AFTER the customer tried to book — a bay that was taken/blocked in the window
+// between selection and payment ("charged then booted"), a race double-book, or
+// any system error that stops the reservation from being created. Best-effort
+// and fully wrapped so it can never affect the booking/refund flow itself.
+// Recipient = OWNER_NOTIFY_EMAIL (defaults to bradley@elementindoorgolf.com).
+async function notifyOwnerBookingFailure(detail: {
+  // 'boot'  = customer turned away (bay no longer available; card hold released)
+  // 'error' = system/DB error prevented the booking (card hold released)
+  severity: 'boot' | 'error';
+  stage: string;
+  customerMessage: string;
+  internal?: string;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+  location?: string | null;
+  date?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  bays?: string[];
+  paymentMethod?: string | null;
+}): Promise<void> {
+  try {
+    const to = Deno.env.get('OWNER_NOTIFY_EMAIL') ?? 'bradley@elementindoorgolf.com';
+    if (!to) return;
+
+    const isBoot = detail.severity === 'boot';
+    const accent = isBoot ? '#b45309' : '#dc2626';
+    const headline = isBoot
+      ? 'A customer was booted from a reservation'
+      : 'A booking failed to go through';
+    const loc = prettyLocation(detail.location);
+    const when =
+      detail.date || detail.startTime
+        ? `${detail.date ?? ''} · ${prettyTime(detail.startTime)} – ${prettyTime(detail.endTime)}`
+        : '—';
+    const bays = detail.bays && detail.bays.length ? detail.bays.join(', ') : '—';
+
+    const row = (label: string, value: string) =>
+      `<tr><td style="padding:4px 12px 4px 0;color:#64748b;white-space:nowrap;vertical-align:top;">${label}</td>` +
+      `<td style="padding:4px 0;color:#0f172a;font-weight:600;">${value}</td></tr>`;
+
+    const body = `
+      <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;">
+        <div style="background:${accent};color:#fff;padding:12px 16px;border-radius:8px 8px 0 0;">
+          <h2 style="margin:0;font-size:18px;">${isBoot ? '⚠️' : '🚨'} ${headline}</h2>
+        </div>
+        <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;padding:16px;">
+          <p style="color:#64748b;margin:0 0 12px;">${loc} · the card hold (if any) was automatically released, so the customer was not charged.</p>
+          <table style="border-collapse:collapse;font-size:14px;">
+            ${row('What happened', detail.stage)}
+            ${row('Customer', detail.customerName || '—')}
+            ${row('Email', detail.customerEmail || '—')}
+            ${row('Phone', detail.customerPhone || '—')}
+            ${row('Requested', when)}
+            ${row('Bay(s)', bays)}
+            ${detail.paymentMethod ? row('Payment', detail.paymentMethod) : ''}
+            ${row('Message shown to customer', detail.customerMessage)}
+            ${detail.internal ? row('Technical detail', `<span style="font-family:monospace;font-weight:400;">${detail.internal}</span>`) : ''}
+          </table>
+          <p style="color:#94a3b8;font-size:12px;margin:14px 0 0;">You may want to reach out to the customer to help them rebook.</p>
+        </div>
+      </div>`;
+
+    const subject = `${isBoot ? '⚠️ Customer booted' : '🚨 Booking failed'} — ${detail.customerName || 'guest'} · ${loc}${detail.date ? ' · ' + detail.date : ''}`;
+
+    const result = await sendEmail({ from_name: 'Element Alerts', to, subject, body });
+    if (result.error) console.error('Owner failure alert failed:', to, result.error);
+  } catch (err) {
+    console.error('Owner failure alert threw:', (err as any).message);
   }
 }
