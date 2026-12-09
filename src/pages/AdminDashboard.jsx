@@ -20,6 +20,7 @@ import PricingManager from "../components/admin/PricingManager";
 import SpecialsManager from "../components/admin/SpecialsManager";
 import LessonScheduleManager from "../components/admin/LessonScheduleManager";
 import AdminAnalytics from "../components/admin/AdminAnalytics";
+import SignOutButton from "@/components/SignOutButton";
 
 export default function AdminDashboard() {
   const navigate = useNavigate(); // Initialize useNavigate hook
@@ -208,6 +209,7 @@ export default function AdminDashboard() {
                 <p className="text-slate-600">Manage bookings and view daily schedule</p>
               </div>
               <div className="flex gap-2 flex-wrap">
+                <SignOutButton />
                 <Button
                   onClick={() => setShowAnalytics((v) => !v)}
                   variant="outline"

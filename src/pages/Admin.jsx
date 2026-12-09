@@ -4,6 +4,7 @@ import { createPageUrl } from "@/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Shield, MapPin, Clock, Users, ChevronRight } from "lucide-react";
 import MemberActivationPanel from "@/components/admin/MemberActivationPanel";
+import SignOutButton from "@/components/SignOutButton";
 
 // Central admin landing page. Gives staff one memorable destination (/Admin)
 // that links out to every admin tool, instead of hunting through the sidebar.
@@ -42,14 +43,17 @@ export default function Admin() {
   return (
     <div className="min-h-screen p-4 sm:p-8 bg-gradient-to-br from-slate-50 via-emerald-50/30 to-slate-100">
       <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-12 h-12 rounded-xl bg-[#2d5567] flex items-center justify-center">
-            <Shield className="w-7 h-7 text-white" />
+        <div className="flex items-center justify-between gap-3 mb-8">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-[#2d5567] flex items-center justify-center">
+              <Shield className="w-7 h-7 text-white" />
+            </div>
+            <div>
+              <h1 className="text-3xl font-black text-slate-800 heading-font">Admin Home</h1>
+              <p className="text-sm text-slate-500">Manage bookings, hours, and customers</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-3xl font-black text-slate-800 heading-font">Admin Home</h1>
-            <p className="text-sm text-slate-500">Manage bookings, hours, and customers</p>
-          </div>
+          <SignOutButton />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

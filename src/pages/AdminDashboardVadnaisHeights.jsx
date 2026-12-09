@@ -28,6 +28,7 @@ import DailyReportSummary from "../components/admin/DailyReportSummary";
 import TeeSheetCloser from "../components/admin/TeeSheetCloser";
 import OperatingHoursEditor from "../components/admin/OperatingHoursEditor";
 import LeagueSignupEditor from "../components/admin/LeagueSignupEditor";
+import SignOutButton from "@/components/SignOutButton";
 
 export default function AdminDashboardVadnaisHeights() {
   const navigate = useNavigate();
@@ -238,6 +239,7 @@ export default function AdminDashboardVadnaisHeights() {
                 <LocationSwitcher current="vadnais_heights" />
               </div>
               <div className="flex gap-2 flex-wrap">
+                <SignOutButton />
                 <Button
                   onClick={() => setShowAnalytics((v) => !v)}
                   variant="outline"
