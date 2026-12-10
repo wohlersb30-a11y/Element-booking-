@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, ChevronLeft, Mail, Phone, Clock, Plus, Calendar, History } from "lucide-react";
+import { Loader2, ChevronLeft, Mail, Phone, Clock, Plus, Calendar, History, Pencil } from "lucide-react";
 import { getBayDisplayName } from "@/lib/bayNames";
 import { createPageUrl } from "@/utils";
 import { format } from "date-fns";
@@ -60,7 +60,87 @@ export default function CustomerProfile() {
   const [saveMsg, setSaveMsg] = useState("");
   const [saveErr, setSaveErr] = useState("");
 
+  // Edit contact info
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ full_name: "", email: "", phone: "", note: "" });
+  const [savingInfo, setSavingInfo] = useState(false);
+  const [infoErr, setInfoErr] = useState("");
+  const [infoMsg, setInfoMsg] = useState("");
+
   const email = customer?.email || "";
+
+  const startEdit = () => {
+    setInfoErr("");
+    setInfoMsg("");
+    setForm({
+      full_name: customer?.full_name || "",
+      email: customer?.email || "",
+      phone: customer?.phone || "",
+      note: customer?.note || "",
+    });
+    setEditing(true);
+  };
+
+  // Save contact edits straight to the customers directory row (admin-only RLS
+  // already allows this). If there is no directory row yet (we arrived by email
+  // from the banked-hours lookup), insert one. Email is editable but the banked
+  // hours + bookings are keyed by email, so changing it only updates the
+  // directory entry — we warn and confirm before de-linking the history.
+  const saveInfo = async () => {
+    setInfoErr("");
+    setInfoMsg("");
+    const full_name = form.full_name.trim();
+    const newEmail = form.email.trim().toLowerCase();
+    const phone = form.phone.trim();
+    const note = form.note.trim();
+    if (newEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      setInfoErr("Enter a valid email address, or leave it blank.");
+      return;
+    }
+    const emailChanged = newEmail !== (customer?.email || "").toLowerCase();
+    if (emailChanged && (Number(total.peak) || Number(total.off_peak) || bookings.length)) {
+      const ok = window.confirm(
+        `Changing this email updates the customer directory entry only. Their banked hours and past reservations stay linked to the OLD email (${customer?.email || "—"}) and will NOT move to the new address. Continue?`
+      );
+      if (!ok) return;
+    }
+    setSavingInfo(true);
+    try {
+      const payload = {
+        full_name: full_name || null,
+        email: newEmail || null,
+        phone: phone || null,
+        note: note || null,
+        updated_at: new Date().toISOString(),
+      };
+      let saved;
+      if (customer?.id) {
+        const { data, error } = await supabase
+          .from("customers")
+          .update(payload)
+          .eq("id", customer.id)
+          .select()
+          .single();
+        if (error) throw error;
+        saved = data;
+      } else {
+        const { data, error } = await supabase
+          .from("customers")
+          .insert(payload)
+          .select()
+          .single();
+        if (error) throw error;
+        saved = data;
+      }
+      setCustomer(saved);
+      setInfoMsg("Customer information saved.");
+      setEditing(false);
+    } catch (e) {
+      setInfoErr(e.message || "Could not save customer information.");
+    } finally {
+      setSavingInfo(false);
+    }
+  };
 
   // Load the banked-hours balance + ledger for this customer.
   const loadHours = useCallback(async (e) => {
@@ -206,21 +286,95 @@ export default function CustomerProfile() {
         {/* Header */}
         <Card className="border-0 shadow-lg rounded-2xl">
           <CardContent className="p-6">
-            <h1 className="text-2xl font-black text-slate-800 heading-font">
-              {customer.full_name || customer.email || "Customer"}
-            </h1>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 mt-2 text-sm">
-              {customer.email && (
-                <a href={`mailto:${customer.email}`} className="flex items-center gap-2 text-[#2d5567] hover:underline">
-                  <Mail className="w-3.5 h-3.5" /> {customer.email}
-                </a>
-              )}
-              {customer.phone && (
-                <a href={`tel:${customer.phone}`} className="flex items-center gap-2 text-slate-600 hover:underline">
-                  <Phone className="w-3.5 h-3.5" /> {fmtPhone(customer.phone)}
-                </a>
-              )}
-            </div>
+            {!editing ? (
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h1 className="text-2xl font-black text-slate-800 heading-font">
+                    {customer.full_name || customer.email || "Customer"}
+                  </h1>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 mt-2 text-sm">
+                    {customer.email && (
+                      <a href={`mailto:${customer.email}`} className="flex items-center gap-2 text-[#2d5567] hover:underline">
+                        <Mail className="w-3.5 h-3.5" /> {customer.email}
+                      </a>
+                    )}
+                    {customer.phone && (
+                      <a href={`tel:${customer.phone}`} className="flex items-center gap-2 text-slate-600 hover:underline">
+                        <Phone className="w-3.5 h-3.5" /> {fmtPhone(customer.phone)}
+                      </a>
+                    )}
+                  </div>
+                  {customer.note && <p className="text-sm text-slate-500 mt-2 whitespace-pre-wrap">{customer.note}</p>}
+                  {infoMsg && <p className="text-sm text-emerald-700 mt-2">{infoMsg}</p>}
+                </div>
+                <Button variant="outline" size="sm" onClick={startEdit} className="shrink-0">
+                  <Pencil className="w-4 h-4 mr-1" /> Edit
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="font-semibold text-slate-700">Edit customer information</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label className="text-xs">Full name</Label>
+                    <Input
+                      value={form.full_name}
+                      onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))}
+                      placeholder="Full name"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Phone</Label>
+                    <Input
+                      value={form.phone}
+                      onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                      placeholder="(xxx) xxx-xxxx"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Label className="text-xs">Email</Label>
+                  <Input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                    placeholder="name@example.com"
+                  />
+                  <p className="text-xs text-amber-600 mt-1">
+                    Changing the email updates this directory entry only — banked hours and past
+                    reservations stay linked to the current address.
+                  </p>
+                </div>
+                <div>
+                  <Label className="text-xs">Note (optional)</Label>
+                  <Input
+                    value={form.note}
+                    onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+                    placeholder="Internal note about this customer"
+                  />
+                </div>
+                {infoErr && <p className="text-sm text-rose-700">{infoErr}</p>}
+                <div className="flex gap-2">
+                  <Button onClick={saveInfo} disabled={savingInfo} className="bg-[#2d5567]">
+                    {savingInfo ? (
+                      <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Saving…</>
+                    ) : (
+                      "Save"
+                    )}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(false);
+                      setInfoErr("");
+                    }}
+                    disabled={savingInfo}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 
