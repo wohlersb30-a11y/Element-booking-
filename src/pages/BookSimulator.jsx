@@ -265,6 +265,16 @@ export default function BookSimulator() {
   // bay, instead of forcing them to scroll past the whole list of bay cards.
   const detailsRef = useRef(null);
 
+  // After a customer taps a location, glide them down to the date/time picker
+  // so it's obvious what to do next (especially on mobile, where the calendar
+  // renders below the fold).
+  const dateSectionRef = useRef(null);
+  const scrollToDateSection = () => {
+    setTimeout(() => {
+      dateSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 200);
+  };
+
   const scrollToDetails = () => {
     setTimeout(() => {
       detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -832,6 +842,7 @@ export default function BookSimulator() {
                 setShowWaitlist(false);
                 setTimeAdjusted(false);
                 setBookingTime(null);
+                scrollToDateSection();
               }}
             />
 
@@ -867,6 +878,8 @@ export default function BookSimulator() {
               </motion.div>
             )}
 
+            {/* Scroll target: lands the customer on Specials (if any) + the calendar. */}
+            <div ref={dateSectionRef} className="scroll-mt-6 space-y-6 sm:space-y-8 empty:hidden">
             {selectedLocation && !locationClosure && availableSpecials.length > 0 && (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
@@ -908,6 +921,7 @@ export default function BookSimulator() {
                 dayBlockReasons={dayBlock.reasons}
               />
             )}
+            </div>
 
             {selectedLocation && !locationClosure && isSearching && (
               <Card className="bg-white/90 backdrop-blur-sm shadow-2xl border-0">

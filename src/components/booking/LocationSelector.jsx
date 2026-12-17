@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabaseClient";
 import { Card, CardContent } from "@/components/ui/card";
-import { MapPin, Building2, Trophy, GraduationCap } from "lucide-react";
+import { MapPin, Building2, Trophy, GraduationCap, CheckCircle2, ArrowDown } from "lucide-react";
 import { motion } from "framer-motion";
 
 export default function LocationSelector({ selectedLocation, onChange }) {
@@ -68,43 +68,58 @@ export default function LocationSelector({ selectedLocation, onChange }) {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
             >
+              {(() => {
+                const isSelected = selectedLocation === location.id;
+                return (
               <button
                 onClick={() => onChange(location.id)}
-                className={`w-full text-left p-6 rounded-2xl border-3 transition-all duration-300 active:scale-95 ${
-                  selectedLocation === location.id
-                    ? 'border-[#2d5567] bg-gradient-to-br from-blue-50 to-slate-50 shadow-xl'
+                aria-pressed={isSelected}
+                className={`relative w-full text-left p-6 rounded-2xl border-3 transition-all duration-300 active:scale-95 ${
+                  isSelected
+                    ? 'border-green-500 bg-gradient-to-br from-green-50 to-emerald-50 shadow-xl ring-2 ring-green-500/30'
                     : 'border-slate-200 hover:border-[#2d5567]/50 hover:shadow-lg bg-white'
                 }`}
               >
+                {isSelected && (
+                  <CheckCircle2 className="absolute top-4 right-4 w-7 h-7 text-green-600" />
+                )}
                 <div className="flex items-start gap-4">
-                  <div className={`w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                    selectedLocation === location.id
-                      ? 'bg-gradient-to-br from-[#2d5567] to-[#1e3a47]'
+                  <div className={`w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 transition-colors ${
+                    isSelected
+                      ? 'bg-gradient-to-br from-green-500 to-green-700'
                       : 'bg-slate-100'
                   }`}>
                     <location.icon className={`w-7 h-7 ${
-                      selectedLocation === location.id ? 'text-white' : 'text-slate-600'
+                      isSelected ? 'text-white' : 'text-slate-600'
                     }`} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-xl font-bold text-slate-800 mb-2 heading-font">
+                    <h3 className="text-xl font-bold text-slate-800 mb-2 heading-font pr-8">
                       {location.name}
                     </h3>
                     <p className="text-sm text-slate-600 mb-3 leading-relaxed">
                       {location.address}
                     </p>
-                    <div className="flex items-center gap-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className={`px-3 py-1 rounded-full font-semibold ${
-                        selectedLocation === location.id
-                          ? 'bg-[#2d5567] text-white'
+                        isSelected
+                          ? 'bg-green-600 text-white'
                           : 'bg-slate-100 text-slate-700'
                       }`}>
                         {location.bays} Bays Available
                       </span>
+                      {isSelected && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-green-700">
+                          Selected — pick your date below
+                          <ArrowDown className="w-4 h-4 animate-bounce" />
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
               </button>
+                );
+              })()}
 
               {leagueUrls[location.id] && (
                 <a
